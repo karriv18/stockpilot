@@ -4,7 +4,7 @@ export type Profile = {
     id: number;
     name: string;
     email: string;
-    // profileImageUrl?: string | null;
+    profileImage?: string | null;
     // isActive: boolean;
     createdAt?: string;
     // updatedAt?: string;
@@ -68,9 +68,9 @@ export async function getProfile(
 }
 
 
-export async function updateProfileImage(
+export async function uploadProfileImage(
     id: number | string,
-    file: string,
+    file: File,
     token: string
 ): Promise<Profile> {
     const formData = new FormData();

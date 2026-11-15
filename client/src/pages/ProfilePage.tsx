@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Button from "../components/ui/Button";
 import {
   AlertCircle,
   Camera,
@@ -16,7 +17,8 @@ import {
 } from "lucide-react";
 import {
   getProfile,
-  updateProfileImage,
+  uploadProfileImage,
+  updateProfile,
   type ProfileInput,
 } from "../services/profileService";
 import { useAuthStore } from "../stores/authStore";
@@ -27,7 +29,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 const schema = z.object({
-  name: z.string(),
+  name: z.string().trim().min(1, "Name is required"),
   email: z.email("Enter a valid email address."),
 });
 
@@ -43,15 +45,16 @@ export default function ProfilePage() {
 
   const token = useAuthStore((state) => state.token);
 
-  const editing = Boolean(user?.id);
+  const queryClient = useQueryClient();
 
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<string | null>("");
+
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [imageError, setImageError] = useState("");
+  // const [profileImageError, setProfileImageError] = useState("");
 
-  const [name, setName] = useState(user?.name ?? "");
-  const [email, setEmail] = useState(user?.email ?? "");
+  // const [currentImageUrl, setCurrentImageUrl] = useState<string | null>();
+  // const [imageError, setImageError] = useState("");
 
   const { data, isPending, isError } = useQuery({
     queryKey: ["profile", user?.id],
@@ -69,15 +72,24 @@ export default function ProfilePage() {
     register,
     handleSubmit,
     reset,
-    setError,
-    formState: { errors: isSubmitting },
+    watch,
+    formState: { errors, isSubmitting },
   } = useForm<ProfileFormInput, unknown, ProfileForm>({
     resolver: zodResolver(schema),
     defaultValues: {
-      name: data?.user.name,
-      email: data?.user.email,
+      name: "",
+      email: "",
     },
   });
+
+  useEffect(() => {
+    if (data?.user) {
+      reset({
+        name: data.user.name,
+        email: data.user.email,
+      });
+    }
+  }, [data, reset]);
 
   const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -119,11 +131,11 @@ export default function ProfilePage() {
   const onSubmit = async (data: ProfileForm) => {
     setNotice("");
 
-    if (imageError) {
+    /*     if (profileImageError) {
       setNotice("Please fix the image validation error before saving.");
       return;
     }
-
+ */
     if (!token) {
       setNotice("Your session has expired. Please log in again.");
       return;
@@ -137,27 +149,38 @@ export default function ProfilePage() {
     try {
       let profileId = user?.id;
 
-      if (profileId === null) {
+      if (profileId == null) {
         clearAuth();
         navigate("/login", { replace: true });
         return;
       }
 
-      if (profileImage) {
-        const updateProfile = await updateProfileImage(
-          Number(profileId),
-          profileImage,
-          token,
-        );
-      }
-    } catch (error) {}
-  };
-  /*   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+      await updateProfile(Number(profileId), payload, token);
 
-    console.log({ name, email, selectedFile });
+      if (selectedFile) {
+        await uploadProfileImage(Number(profileId), selectedFile, token);
+
+        // setCurrentImageUrl(updateProfile.profileImageUrl ?? null);
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["profile"] }),
+      ]);
+
+      navigate("/me/profile", {
+        replace: true,
+        state: {
+          successMessage: "Profile updated successfully.",
+        },
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to save profile.";
+      setNotice(message);
+      console.error(message);
+    }
   };
- */
+
   if (!token) {
     return (
       <Card>
@@ -181,6 +204,9 @@ export default function ProfilePage() {
     navigate("/login", { replace: true });
   }
 
+  const name = watch("name");
+  const email = watch("email");
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-10">
       {/* Page Heading */}
@@ -202,12 +228,11 @@ export default function ProfilePage() {
             <div className="-mt-12">
               <div className="relative flex h-28 w-28 items-center justify-center rounded-2xl border-4 border-white bg-gray-100 shadow-sm">
                 {profileImage ? (
-                  /*                   <img
+                  <img
                     src={profileImage}
                     alt="Profile"
                     className="h-full w-full rounded-xl object-cover"
-                  /> */
-                  "Choose another image"
+                  />
                 ) : (
                   <UserRound size={42} className="text-gray-400" />
                 )}
@@ -262,7 +287,11 @@ export default function ProfilePage() {
           )}
         </div>
       </div>
-
+      {notice && (
+        <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+          {notice}
+        </div>
+      )}
       <form
         onSubmit={handleSubmit(onSubmit)}
         className="grid grid-cols-1 gap-6 lg:grid-cols-3"
@@ -291,12 +320,16 @@ export default function ProfilePage() {
                   />
                   <input
                     type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    {...register("name")}
                     placeholder="Enter your full name"
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-10 pr-4 text-sm text-gray-900 outline-none transition focus:border-slate-500 focus:bg-white focus:ring-2 focus:ring-slate-100"
                     required
                   />
+                  {errors.name && (
+                    <p className="text-xs text-red-500">
+                      {errors.name.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -311,12 +344,17 @@ export default function ProfilePage() {
                   />
                   <input
                     type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    {...register("email")}
                     placeholder="Enter your email"
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-10 pr-4 text-sm text-gray-900 outline-none transition focus:border-slate-500 focus:bg-white focus:ring-2 focus:ring-slate-100"
                     required
                   />
+
+                  {errors.email && (
+                    <p className="text-xs text-red-500">
+                      {errors.email.message}
+                    </p>
+                  )}
                 </div>
                 <p className="text-xs text-gray-400">
                   Email changes must be validated by the server.
@@ -463,25 +501,29 @@ export default function ProfilePage() {
 
         {/* Save Actions */}
         <div className="flex flex-col-reverse gap-3 border-t border-gray-200 pt-5 sm:flex-row sm:justify-end lg:col-span-3">
-          <button
+          <Button
             type="button"
             onClick={() => {
-              setName(user?.name ?? "");
-              setEmail(user?.email ?? "");
+              reset({
+                name: data?.user.name ?? "",
+                email: data?.user.email ?? "",
+              });
               handleCancelImage();
             }}
             className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-semibold text-gray-600 transition hover:bg-gray-50"
           >
             Discard Changes
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="submit"
+            loading={isSubmitting}
+            // disabled={Boolean(imageError)}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-800 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"
           >
             <Save size={17} />
-            Save Changes
-          </button>
+            {isSubmitting ? "Saving..." : "Save changes"}
+          </Button>
         </div>
       </form>
     </div>
