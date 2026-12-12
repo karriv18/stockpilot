@@ -23,6 +23,8 @@ import {
   getInventoryMovements,
 } from "../services/inventoryService";
 import { useAuthStore } from "../stores/authStore";
+import type { AuthState } from "../stores/authStore";
+import { useNavigate } from "react-router-dom";
 
 const schema = z.object({
   productId: z.string().min(1, "Select a product."),
@@ -56,6 +58,8 @@ export default function InventoryPage() {
 
   const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const clearAuth = useAuthStore((state: AuthState) => state.clearAuth);
 
   const {
     register,
@@ -132,7 +136,9 @@ export default function InventoryPage() {
   };
 
   if (!token) {
-    return (
+    clearAuth();
+    navigate("/login", { replace: true });
+    /*     return (
       <Card>
         <div className="flex flex-col items-center py-10 text-center">
           <AlertCircle className="mb-3 text-muted" size={32} />
@@ -142,7 +148,7 @@ export default function InventoryPage() {
           </p>
         </div>
       </Card>
-    );
+    ); */
   }
 
   const products = productsQuery.data ?? [];
